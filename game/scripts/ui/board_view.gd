@@ -57,8 +57,7 @@ var board_native: Vector2 = Vector2(2200, 1964)
 var _min_zoom := 0.1
 var _user_adjusted := false   # true quando l'utente ha pannato/zoomato a mano (stop auto-fit)
 var _mouse_dragging := false
-var _touches: Dictionary = {}
-var _pinch_dist := 0.0
+var tocco := ToccoMappa.new()   # gesti con le dita: un dito sposta, due dita pizzicano
 var layout: Dictionary
 var status_label: Label
 # REGISTRO (log delle cose fatte): colonna laterale sul bordo destro della mappa, collassabile
@@ -697,29 +696,18 @@ func _layout_turn_order_markers() -> void:
 # --- Zoom & pan della mappa (pinch + trascinamento, rotella su desktop) ---
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			_touches[event.index] = event.position
-		else:
-			_touches.erase(event.index)
-		if _touches.size() == 2:
-			_pinch_dist = _touch_distance()
-		return
 	# Se è in corso un drag&drop (es. trascinamento di un carro Armata), NON pannare
 	# la mappa: il gesto deve spostare il carro, non il tabellone.
 	var dragging_dnd := get_viewport().gui_is_dragging()
-	if event is InputEventScreenDrag:
-		_touches[event.index] = event.position
-		if _touches.size() == 1:
-			if not dragging_dnd:
-				_pan(event.relative)
-		elif _touches.size() == 2:
-			var d := _touch_distance()
-			if _pinch_dist > 0.0:
-				_zoom_at(d / _pinch_dist, _touch_midpoint())
-			_pinch_dist = d
+	var g := tocco.evento(event)
+	if not g.is_empty():
+		# staccando un dito dopo il pizzico la mappa non salta (ci pensa ToccoMappa)
+		if g["zoom"] != 1.0:
+			_zoom_at(g["zoom"], g["centro"])
+		if g["sposta"] != Vector2.ZERO and not (dragging_dnd and g["dita"] == 1):
+			_pan(g["sposta"])
 		return
-	if _touches.size() > 0:
+	if tocco.attivo() or ToccoMappa.mouse_finto(event):
 		return  # su touch ignoriamo gli eventi mouse emulati
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
@@ -730,16 +718,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_mouse_dragging = event.pressed
 	elif event is InputEventMouseMotion and _mouse_dragging and not dragging_dnd:
 		_pan(event.relative)
-
-
-func _touch_distance() -> float:
-	var pts := _touches.values()
-	return (pts[0] as Vector2).distance_to(pts[1] as Vector2) if pts.size() >= 2 else 0.0
-
-
-func _touch_midpoint() -> Vector2:
-	var pts := _touches.values()
-	return ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5 if pts.size() >= 2 else Vector2.ZERO
 
 
 func _pan(delta: Vector2) -> void:
